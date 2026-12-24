@@ -68,6 +68,9 @@ export default function ChatPage() {
   const [loading, setLoading] = useState(false);
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [voiceModalOpen, setVoiceModalOpen] = useState(false);
+  const [autoSpeakReplies, setAutoSpeakReplies] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -809,6 +812,28 @@ export default function ChatPage() {
                 <span>⚙</span>
               </button>
             </div>
+                      <div className="px-4 pb-4 pt-2 border-t border-white/10 space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setSettingsOpen(true);
+                }}
+                className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-white/10 text-sm text-zinc-100"
+              >
+                Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setVoiceModalOpen(true);
+                }}
+                className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-white/10 text-sm text-zinc-100"
+              >
+                Change Voice
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -1263,6 +1288,59 @@ export default function ChatPage() {
           </div>
         </div>
       )}
+      {voiceModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#14161c] border border-white/10 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">Change Voice</h2>
+              <button
+                type="button"
+                onClick={() => setVoiceModalOpen(false)}
+                className="text-sm text-zinc-400 hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+            <VoicePicker value={voiceId} onChange={setVoiceId} />
+          </div>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl bg-[#14161c] border border-white/10 p-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-semibold text-white">Settings</h2>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                className="text-sm text-zinc-400 hover:text-white"
+              >
+                Close
+              </button>
+            </div>
+            <label className="flex items-center justify-between gap-3 text-sm text-zinc-200">
+              <span>Auto-speak AI replies</span>
+              <input
+                type="checkbox"
+                checked={autoSpeakReplies}
+                onChange={(e) => setAutoSpeakReplies(e.target.checked)}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setSettingsOpen(false);
+                setVoiceModalOpen(true);
+              }}
+              className="w-full rounded-xl border border-white/15 px-3 py-2 text-left text-sm text-zinc-100 hover:bg-white/10"
+            >
+              Voice: {voiceId} (Change)
+            </button>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

@@ -1,34 +1,59 @@
 "use client";
 
-import { VOICE_PRESETS, speakWithPreset } from "../lib/voicePresets";
+import { useState } from "react";
+import { VOICE_PRESETS, saveVoiceId, speakWithPreset } from "../lib/voicePresets";
 
-export default function VoicePicker({ value = "aria-f", onChange }) {
-  const handleSelect = (presetId) => {
-    onChange?.(presetId);
-    try {
-      localStorage.setItem("synthetix_voice_id", presetId);
-    } catch {}
-    const preset = VOICE_PRESETS.find((v) => v.id === presetId);
-    speakWithPreset(`Namaste, main ${preset?.label || "SynthetixCore"} hoon.`, presetId);
-  };
+export default function VoicePicker({ value = "auto", onChange, sampleText = "" }) {
+  const [testingId, setTestingId] = useState(null);
+
+  function handleSelect(id) {
+    saveVoiceId(id);
+    onChange?.(id);
+  }
+
+  function handlePreview(preset) {
+    const previewLine =
+      sampleText ||
+      (preset.id === "kavya-hi"
+        ? "नमस्ते, मैं आपकी भाषा के अनुसार बात कर सकती हूँ।"
+        : "Hello, I can automatically match your language and pick the best voice.");
+
+    setTestingId(preset.id);
+    speakWithPreset(previewLine, preset.id, previewLine, {
+      onEnd: () => setTestingId(null),
+      onError: () => setTestingId(null),
+    });
+  }
 
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <div className="space-y-2">
       {VOICE_PRESETS.map((preset) => {
-        const active = preset.id === value;
+        const active = value === preset.id;
         return (
-          <button
+          <div
             key={preset.id}
-            type="button"
-            onClick={() => handleSelect(preset.id)}
-            className={`px-2.5 py-1 rounded-full text-xs border transition ${
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition ${
               active
-                ? "bg-sky-500/20 border-sky-400 text-sky-200"
-                : "bg-white/5 border-white/10 text-zinc-300 hover:bg-white/10"
+                ? "border-blue-400/60 bg-blue-500/15 text-white"
+                : "border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10"
             }`}
           >
-            {preset.label}
-          </button>
+            <button
+              type="button"
+              onClick={() => handleSelect(preset.id)}
+              className="flex-1 text-left"
+            >
+              <div className="text-sm font-medium">{preset.label}</div>
+              <div className="text-xs text-zinc-400">{preset.desc}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handlePreview(preset)}
+              className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-zinc-100 hover:bg-white/10"
+            >
+              {testingId === preset.id ? "Playing..." : "Test"}
+            </button>
+          </div>
         );
       })}
     </div>
