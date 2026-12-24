@@ -1,171 +1,137 @@
-export const VOICE_STORAGE_KEY = "synthetix_voice_preset_v1";
+export const VOICE_STORAGE_KEY = "synthetix_voice_v2";
 
 export const VOICE_PRESETS = [
   {
-    id: "auto",
-    label: "Auto (Best Match)",
-    desc: "User ki language ke hisab se best voice apne-आप",
-    langs: ["hi-IN", "en-IN", "en-US"],
-    pitch: 1.0,
-    rate: 1.0,
-    gender: "auto",
+    id: "auto-smart",
+    label: "Auto (Language Match)",
+    desc: "Hindi/Devanagari या English के हिसाब से best voice चुनता है",
+    lang: "auto",
+    pitch: 1.02,
+    rate: 1.02,
+    prefer: ["google", "natural", "neural", "hi-in", "en-in", "en-us"],
   },
   {
-    id: "aria-f",
-    label: "Aria (Clear Female)",
-    desc: "Natural female voice, English & Hindi fallback",
-    langs: ["en-IN", "en-US", "hi-IN"],
+    id: "ananya-hi",
+    label: "Ananya (Hindi Soft)",
+    desc: "Natural Hindi female tone",
+    lang: "hi-IN",
+    pitch: 1.12,
+    rate: 0.98,
+    prefer: ["hi-in", "hindi", "google हिन्दी", "lekha", "swara"],
+  },
+  {
+    id: "kabir-hi",
+    label: "Kabir (Hindi Deep)",
+    desc: "Calm Hindi male tone",
+    lang: "hi-IN",
+    pitch: 0.88,
+    rate: 0.97,
+    prefer: ["hi-in", "hindi", "rishi", "prabhat"],
+  },
+  {
+    id: "aria-en",
+    label: "Aria (English Crisp)",
+    desc: "Clear English voice",
+    lang: "en-US",
     pitch: 1.06,
+    rate: 1.04,
+    prefer: ["en-gb", "en-in", "en-us", "samantha", "aria", "google uk english"],
+  },
+  {
+    id: "orion-en",
+    label: "Orion (Studio Calm)",
+    desc: "Balanced low-pitch voice",
+    lang: "en-IN",
+    pitch: 0.9,
     rate: 1.0,
-    gender: "female",
-  },
-  {
-    id: "aarav-m",
-    label: "Aarav (Warm Male)",
-    desc: "Calm male voice, Indian/Global fallback",
-    langs: ["en-IN", "hi-IN", "en-US"],
-    pitch: 0.94,
-    rate: 0.98,
-    gender: "male",
-  },
-  {
-    id: "kavya-hi",
-    label: "Kavya (Hindi / Hinglish)",
-    desc: "Hindi & Hinglish ke liye natural voice",
-    langs: ["hi-IN", "hi", "en-IN"],
-    pitch: 1.04,
-    rate: 0.98,
-    gender: "female",
+    prefer: ["en-in", "en-us", "daniel", "guy"],
   },
 ];
 
-export function detectLanguageLocale(text = "") {
-  const s = String(text || "").trim();
-  if (!s) return "en-IN";
-  if (/[\u0900-\u097F]/.test(s)) return "hi-IN";
-
-  const lower = s.toLowerCase();
-  const hindiWords = [
-    "kya", "hai", "hain", "nahi", "kaise", "kyun", "kahan", "kab",
-    "mera", "meri", "tum", "aap", "batao", "karo", "chahiye", "bhai",
-    "acha", "theek", "samjho", "bhasha", "awaaz",
-  ];
-  const tokens = lower.split(/[^a-z]+/).filter(Boolean);
-  const hits = tokens.filter((t) => hindiWords.includes(t)).length;
-  if (hits >= 2) return "hi-IN";
-
-  return "en-IN";
+export function loadVoiceId() {
+  if (typeof window === "undefined") return "auto-smart";
+  try {
+    return window.localStorage.getItem(VOICE_STORAGE_KEY) || "auto-smart";
+  } catch {
+    return "auto-smart";
+  }
 }
 
-function scoreVoice(voice, targetLang, gender = "auto") {
-  if (!voice) return -999;
-  const vLang = (voice.lang || "").toLowerCase();
-  const tLang = (targetLang || "en-IN").toLowerCase();
-  const tPrefix = tLang.split("-")[0];
+export function saveVoiceId(id) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(VOICE_STORAGE_KEY, id);
+  } catch {}
+}
+
+export function detectLangFromText(text = "") {
+  if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
+  if (/\b(kya|kaise|hai|hain|nahi|karo|batao|acha|thik|mera|tum)\b/i.test(text)) {
+    return "hi-IN";
+  }
+  return "en-US";
+}
+
+function scoreVoice(voice, preset, targetLang) {
   const name = (voice.name || "").toLowerCase();
-
+  const lang = (voice.lang || "").toLowerCase();
+  const prefix = targetLang.slice(0, 2).toLowerCase();
   let score = 0;
-  if (vLang === tLang) score += 100;
-  else if (vLang.startsWith(tPrefix)) score += 70;
-  else if (vLang.startsWith("en")) score += 25;
 
-  if (/natural|neural|online|enhanced|wavenet|studio|google/.test(name)) score += 35;
-  if (/compact|espeak|robot/.test(name)) score -= 30;
+  if (lang === targetLang.toLowerCase()) score += 50;
+  else if (lang.startsWith(prefix)) score += 30;
+  if (lang.includes("-in")) score += 12;
+  if (name.includes("natural") || name.includes("neural") || name.includes("google")) score += 18;
+  if (voice.localService) score += 4;
 
-  if (gender === "female" && /female|woman|aria|kavya|heera|aditi|samantha|zira/.test(name)) {
-    score += 20;
-  }
-  if (gender === "male" && /male|man|aarav|ravi|prabhat|daniel|david|alex/.test(name)) {
-    score += 20;
-  }
+  (preset.prefer || []).forEach((token, idx) => {
+    const t = token.toLowerCase();
+    if (name.includes(t) || lang.includes(t)) score += Math.max(5, 22 - idx * 3);
+  });
 
   return score;
 }
 
-export function getVoicePreset(presetId = "auto") {
-  return VOICE_PRESETS.find((p) => p.id === presetId) || VOICE_PRESETS[0];
-}
-
-export function pickBrowserVoice(presetOrId = "auto", contextText = "") {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return null;
-  }
+export function pickBestVoice(presetId = "auto-smart", contextText = "") {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return null;
   const voices = window.speechSynthesis.getVoices() || [];
   if (!voices.length) return null;
 
-  const preset =
-    typeof presetOrId === "string" ? getVoicePreset(presetOrId) : presetOrId || VOICE_PRESETS[0];
+  const preset = VOICE_PRESETS.find((v) => v.id === presetId) || VOICE_PRESETS[0];
+  const targetLang =
+    preset.lang === "auto" ? detectLangFromText(contextText) : preset.lang;
 
-  const detectedLang = detectLanguageLocale(contextText);
-  const candidates =
-    preset.id === "auto"
-      ? [detectedLang, ...preset.langs.filter((l) => l !== detectedLang)]
-      : [...(preset.langs || []), detectedLang, "en-US"];
-
-  let bestVoice = null;
-  let bestScore = -9999;
-
-  for (const lang of candidates) {
-    for (const v of voices) {
-      const s = scoreVoice(v, lang, preset.gender);
-      if (s > bestScore) {
-        bestScore = s;
-        bestVoice = v;
-      }
-    }
-    if (bestScore >= 100) break;
-  }
-
-  return bestVoice || voices[0];
+  return [...voices].sort((a, b) => scoreVoice(b, preset, targetLang) - scoreVoice(a, preset, targetLang))[0] || null;
 }
 
-export function loadSavedVoiceId() {
-  if (typeof window === "undefined") return "auto";
-  try {
-    return window.localStorage.getItem(VOICE_STORAGE_KEY) || "auto";
-  } catch {
-    return "auto";
-  }
-}
-
-export function saveVoiceId(presetId) {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(VOICE_STORAGE_KEY, presetId || "auto");
-  } catch {}
-}
-
-export function speakWithPreset(text, presetId = "auto", contextText = "", extra = {}) {
+export function speakWithPreset(text, presetId = "auto-smart", contextText = "", callbacks = {}) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return null;
+    callbacks.onError?.();
+    return;
   }
-  const clean = String(text || "").trim();
-  if (!clean) return null;
+  const clean = String(text || "").replace(/[#*_`>-]/g, " ").trim();
+  if (!clean) {
+    callbacks.onEnd?.();
+    return;
+  }
 
-  const preset = getVoicePreset(presetId);
-  const synth = window.speechSynthesis;
-
-  try {
-    synth.cancel();
-  } catch {}
-
-  const utter = new SpeechSynthesisUtterance(clean);
-  const voice = pickBrowserVoice(preset, contextText || clean);
+  window.speechSynthesis.cancel();
+  const preset = VOICE_PRESETS.find((v) => v.id === presetId) || VOICE_PRESETS[0];
+  const utterance = new SpeechSynthesisUtterance(clean);
+  const voice = pickBestVoice(preset.id, contextText || clean);
 
   if (voice) {
-    utter.voice = voice;
-    utter.lang = voice.lang || detectLanguageLocale(contextText || clean);
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
   } else {
-    utter.lang = detectLanguageLocale(contextText || clean);
+    utterance.lang = preset.lang === "auto" ? detectLangFromText(contextText || clean) : preset.lang;
   }
 
-  utter.pitch = extra.pitch ?? preset.pitch ?? 1.0;
-  utter.rate = extra.rate ?? preset.rate ?? 1.0;
+  utterance.pitch = preset.pitch;
+  utterance.rate = preset.rate;
+  utterance.onstart = () => callbacks.onStart?.();
+  utterance.onend = () => callbacks.onEnd?.();
+  utterance.onerror = () => callbacks.onError?.();
 
-  if (extra.onStart) utter.onstart = extra.onStart;
-  if (extra.onEnd) utter.onend = extra.onEnd;
-  if (extra.onError) utter.onerror = extra.onError;
-
-  synth.speak(utter);
-  return utter;
+  window.speechSynthesis.speak(utterance);
 }

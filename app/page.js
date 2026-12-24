@@ -5,6 +5,8 @@ import AuthButton from "./components/AuthButton";
 import LiveVoiceDock from "./components/LiveVoiceDock";
 import StatusDot from "./components/StatusDot";
 import VoicePicker from "./components/VoicePicker";
+import ColorShiftDot from "../components/ColorShiftDot";
+import { loadVoiceId, speakWithPreset } from "../lib/voicePresets";
 
 const STORAGE_KEY = "synthetix_chats_v1";
 const NOTEBOOKS_KEY = "synthetix_notebooks_v1";
@@ -59,6 +61,25 @@ function renderFormattedText(text) {
 }
 
 export default function ChatPage() {
+  async function readFilesForAI(fileList) {
+    const encoded = await Promise.all(
+      Array.from(fileList || []).map(
+        (file) =>
+          new Promise((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve({
+                name: file.name,
+                type: file.type || "application/octet-stream",
+                size: file.size,
+                dataUrl: reader.result,
+              });
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+    setAttachments((prev) => [...prev, ...encoded]);
+  }
   const [chats, setChats] = useState([]);
   const [notebooks, setNotebooks] = useState([]);
   const [studio, setStudio] = useState(DEFAULT_STUDIO);
@@ -1088,18 +1109,17 @@ export default function ChatPage() {
             <VoicePicker value={voiceId} onChange={setVoiceId} />
           </div>
           <LiveVoiceDock
-            bgWarning={bgWarning}
-            liveMuted={liveMuted}
-            setLiveMuted={setLiveMuted}
-            listening={listening}
-            liveStatus={liveStatus}
-            speakingIdx={speakingIdx}
-            setSpeakingIdx={setSpeakingIdx}
-            toggleVoiceMic={toggleVoiceMic}
-            stopLiveConversation={stopLiveConversation}
-            onPlusClick={() => setPlusMenuOpen((v) => !v)}
-            onCameraClick={() => fileInputRef.current?.click()}
-          />
+              listening={listening}
+              speaking={aiSpeaking}
+              liveMuted={liveMuted}
+              setLiveMuted={setLiveMuted}
+              liveStatus={liveStatus}
+              onUploadFiles={readFilesForAI}
+              onToggleMic={() => {
+                if (typeof toggleListening === "function") toggleListening();
+              }}
+              onClose={() => setLiveVoiceMode(false)}
+            />
           </>
         )}
 
@@ -1288,24 +1308,6 @@ export default function ChatPage() {
           </div>
         </div>
       )}
-      {voiceModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl bg-[#14161c] border border-white/10 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-white">Change Voice</h2>
-              <button
-                type="button"
-                onClick={() => setVoiceModalOpen(false)}
-                className="text-sm text-zinc-400 hover:text-white"
-              >
-                Close
-              </button>
-            </div>
-            <VoicePicker value={voiceId} onChange={setVoiceId} />
-          </div>
-        </div>
-      )}
-
       {settingsOpen && (
         <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl bg-[#14161c] border border-white/10 p-4 space-y-4">
@@ -1313,12 +1315,16 @@ export default function ChatPage() {
               <h2 className="text-base font-semibold text-white">Settings</h2>
               <button
                 type="button"
-                onClick={() => setSettingsOpen(false)}
+                onClick={() => {
+                  setVoiceSettingsOpen(false);
+                  setSettingsOpen(false);
+                }}
                 className="text-sm text-zinc-400 hover:text-white"
               >
                 Close
               </button>
             </div>
+
             <label className="flex items-center justify-between gap-3 text-sm text-zinc-200">
               <span>Auto-speak AI replies</span>
               <input
@@ -1327,16 +1333,20 @@ export default function ChatPage() {
                 onChange={(e) => setAutoSpeakReplies(e.target.checked)}
               />
             </label>
-            <button
-              type="button"
-              onClick={() => {
-                setSettingsOpen(false);
-                setVoiceModalOpen(true);
-              }}
-              className="w-full rounded-xl border border-white/15 px-3 py-2 text-left text-sm text-zinc-100 hover:bg-white/10"
-            >
-              Voice: {voiceId} (Change)
-            </button>
+
+            <div className="rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => setVoiceSettingsOpen((v) => !v)}
+                className="w-full flex items-center justify-between text-sm text-white"
+              >
+                <span>Change Voice</span>
+                <span className="text-xs text-sky-300">{voiceId}</span>
+              </button>
+              {voiceSettingsOpen && (
+                <VoicePicker value={voiceId} onChange={setVoiceId} />
+              )}
+            </div>
           </div>
         </div>
       )}
