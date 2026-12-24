@@ -1,3 +1,14 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+@keyframes liveDotCycle {
+  0%   { background-color: #38bdf8; box-shadow: 0 0 10px #38bdf8; }
+  25%  { background-color: #6366f1; box-shadow: 0 0 12px #6366f1; }
+  50%  { background-color: #a855f7; box-shadow: 0 0 12px #a855f7; }
+  75%  { background-color: #34d399; box-shadow: 0 0 12px #34d399; }
+  100% { background-color: #38bdf8; box-shadow: 0 0 10px #38bdf8; }
+}
+.live-dot-cycle {
+  animation: liveDotCycle 4s linear infinite;
+}
