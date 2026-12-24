@@ -1217,6 +1217,16 @@ export default function ChatPage() {
             </button>
             <button
               type="button"
+              onClick={() => {
+                try { window.speechSynthesis?.cancel(); } catch {}
+                setSpeakingIdx(null);
+              }}
+              className="px-4 py-3 rounded-full bg-white/10 text-xs text-zinc-200"
+            >
+              Stop Voice
+            </button>
+            <button
+              type="button"
               onClick={stopLiveConversation}
               className="px-5 py-3 rounded-full bg-rose-600 text-white text-xs font-medium"
             >
