@@ -5,6 +5,26 @@ import AuthButton from "./components/AuthButton";
 
 const STORAGE_KEY = "synthetix_chats_v1";
 const NOTEBOOKS_KEY = "synthetix_notebooks_v1";
+const STUDIO_KEY = "synthetix_studio_v1";
+
+const DEFAULT_STUDIO = {
+  usage: {
+    photosGenerated: 0,
+    videosGenerated: 0,
+  },
+  library: [],
+  images: [],
+  scheduled: [
+    { id: "sch-1", title: "Daily Board Exam Revision", time: "07:00 AM", done: false },
+  ],
+  business: [
+    {
+      id: "biz-1",
+      title: "Discount Promo Caption",
+      body: "Limited time offer! Flat discount on SynthetixCore featured picks.",
+    },
+  ],
+};
 
 function createChat(index = 1, notebookId = null) {
   return {
@@ -33,7 +53,8 @@ function renderFormattedText(text) {
 
 export default function ChatPage() {
   const [chats, setChats] = useState([]);
-  const [notebooks, setNotebooks] = useState([{ id: "lookchic", name: "LOOKCHIC NOW" }]);
+  const [notebooks, setNotebooks] = useState([]);
+  const [studio, setStudio] = useState(DEFAULT_STUDIO);
   const [selectedNotebook, setSelectedNotebook] = useState(null);
   const [activeId, setActiveId] = useState(null);
   const [message, setMessage] = useState("");
@@ -44,6 +65,8 @@ export default function ChatPage() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [activeSection, setActiveSection] = useState("chat");
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftBody, setDraftBody] = useState("");
   const [hydrated, setHydrated] = useState(false);
   const bottomRef = useRef(null);
 
@@ -69,9 +92,24 @@ export default function ChatPage() {
       const rawNb = localStorage.getItem(NOTEBOOKS_KEY);
       if (rawNb) {
         const parsedNb = JSON.parse(rawNb);
-        if (Array.isArray(parsedNb) && parsedNb.length > 0) {
-          setNotebooks(parsedNb);
+        if (Array.isArray(parsedNb)) {
+          setNotebooks(
+            parsedNb.filter((nb) => (nb?.name || "").toUpperCase() !== "LOOKCHIC NOW")
+          );
         }
+      }
+
+      const rawStudio = localStorage.getItem(STUDIO_KEY);
+      if (rawStudio) {
+        const parsedStudio = JSON.parse(rawStudio);
+        setStudio({
+          ...DEFAULT_STUDIO,
+          ...parsedStudio,
+          usage: {
+            ...DEFAULT_STUDIO.usage,
+            ...(parsedStudio?.usage || {}),
+          },
+        });
       }
     } catch {
       const initial = createChat(1);
@@ -86,8 +124,9 @@ export default function ChatPage() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(chats));
       localStorage.setItem(NOTEBOOKS_KEY, JSON.stringify(notebooks));
+      localStorage.setItem(STUDIO_KEY, JSON.stringify(studio));
     } catch {}
-  }, [chats, notebooks, hydrated]);
+  }, [chats, notebooks, studio, hydrated]);
 
   const activeChat = useMemo(
     () => chats.find((c) => c.id === activeId) || chats[0] || null,
@@ -95,6 +134,11 @@ export default function ChatPage() {
   );
 
   const messages = activeChat?.messages || [];
+
+  const totalMessagesCount = useMemo(
+    () => chats.reduce((sum, c) => sum + (c.messages?.length || 0), 0),
+    [chats]
+  );
 
   const filteredChats = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -112,7 +156,7 @@ export default function ChatPage() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages.length, loading, activeId]);
+  }, [messages.length, loading, activeId, activeSection]);
 
   function handleNewChat() {
     if (loading) return;
@@ -127,10 +171,7 @@ export default function ChatPage() {
   function handleNewNotebook() {
     const name = window.prompt("Notebook name");
     if (!name || !name.trim()) return;
-    const nb = {
-      id: `nb-${Date.now()}`,
-      name: name.trim(),
-    };
+    const nb = { id: `nb-${Date.now()}`, name: name.trim() };
     setNotebooks((prev) => [nb, ...prev]);
     setSelectedNotebook(nb.id);
   }
@@ -178,6 +219,76 @@ export default function ChatPage() {
     setMoreOpen(false);
   }
 
+  function saveToLibrary(title, body, kind = "note") {
+    if (!title.trim() && !body.trim()) return;
+    setStudio((prev) => ({
+      ...prev,
+      library: [
+        {
+          id: `lib-${Date.now()}`,
+          title: title.trim() || "Saved item",
+          body: body.trim(),
+          kind,
+          createdAt: new Date().toLocaleDateString(),
+        },
+        ...prev.library,
+      ],
+    }));
+  }
+
+  function addMediaRecord(kind) {
+    const promptText = draftTitle.trim() || draftBody.trim() || `${kind} item`;
+    setStudio((prev) => {
+      const isPhoto = kind === "photo";
+      const targetList = isPhoto ? prev.images : prev.library;
+      return {
+        ...prev,
+        usage: {
+          photosGenerated: prev.usage.photosGenerated + (isPhoto ? 1 : 0),
+          videosGenerated: prev.usage.videosGenerated + (isPhoto ? 0 : 1),
+        },
+        images: isPhoto
+          ? [
+              {
+                id: `img-${Date.now()}`,
+                title: promptText,
+                url: draftBody.trim(),
+                createdAt: new Date().toLocaleDateString(),
+              },
+              ...prev.images,
+            ]
+          : prev.images,
+        library: !isPhoto
+          ? [
+              {
+                id: `vid-${Date.now()}`,
+                title: `Video: ${promptText}`,
+                body: draftBody.trim() || "Video generation record",
+                kind: "video",
+                createdAt: new Date().toLocaleDateString(),
+              },
+              ...prev.library,
+            ]
+          : prev.library,
+      };
+    });
+    setDraftTitle("");
+    setDraftBody("");
+  }
+
+  function exportBackup() {
+    const blob = new Blob(
+      [JSON.stringify({ chats, notebooks, studio }, null, 2)],
+      { type: "application/json" }
+    );
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "synthetixcore-backup.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   async function handleSend() {
     const trimmed = message.trim();
     if (!trimmed || loading || !activeChat) return;
@@ -185,10 +296,9 @@ export default function ChatPage() {
     const currentId = activeChat.id;
     const nextHistory = [...messages, { role: "user", content: trimmed }];
     const autoTitle =
-      activeChat.messages.length === 0
-        ? trimmed.slice(0, 34)
-        : activeChat.title;
+      activeChat.messages.length === 0 ? trimmed.slice(0, 34) : activeChat.title;
 
+    setActiveSection("chat");
     setChats((prev) =>
       prev.map((c) =>
         c.id === currentId
@@ -228,7 +338,6 @@ export default function ChatPage() {
       });
 
       const contentType = res.headers.get("content-type") || "";
-
       if (!res.ok) {
         const errText = await res.text();
         let errMsg = errText || "Request failed";
@@ -273,51 +382,21 @@ export default function ChatPage() {
     <div className="min-h-dvh bg-[#050505] text-[#f3f4f6] flex flex-col relative overflow-hidden">
       <style jsx global>{`
         @keyframes synthFadeIn {
-          from {
-            opacity: 0;
-            transform: translateY(6px);
-          }
-          to {
-            opacity: 1;
-            transform: translateY(0);
-          }
+          from { opacity: 0; transform: translateY(6px); }
+          to { opacity: 1; transform: translateY(0); }
         }
         @keyframes colorCycleDot {
-          0% {
-            background-color: #22d3ee;
-            box-shadow: 0 0 12px #22d3ee;
-            transform: scale(0.95);
-          }
-          25% {
-            background-color: #a855f7;
-            box-shadow: 0 0 12px #a855f7;
-            transform: scale(1.15);
-          }
-          50% {
-            background-color: #10b981;
-            box-shadow: 0 0 12px #10b981;
-            transform: scale(0.95);
-          }
-          75% {
-            background-color: #f59e0b;
-            box-shadow: 0 0 12px #f59e0b;
-            transform: scale(1.15);
-          }
-          100% {
-            background-color: #f43f5e;
-            box-shadow: 0 0 12px #f43f5e;
-            transform: scale(0.95);
-          }
+          0% { background-color: #22d3ee; box-shadow: 0 0 12px #22d3ee; transform: scale(0.95); }
+          25% { background-color: #a855f7; box-shadow: 0 0 12px #a855f7; transform: scale(1.15); }
+          50% { background-color: #10b981; box-shadow: 0 0 12px #10b981; transform: scale(0.95); }
+          75% { background-color: #f59e0b; box-shadow: 0 0 12px #f59e0b; transform: scale(1.15); }
+          100% { background-color: #f43f5e; box-shadow: 0 0 12px #f43f5e; transform: scale(0.95); }
         }
-        .synth-msg {
-          animation: synthFadeIn 0.2s ease-out both;
-        }
-        .color-dot {
-          animation: colorCycleDot 1.6s ease-in-out infinite alternate;
-        }
+        .synth-msg { animation: synthFadeIn 0.2s ease-out both; }
+        .color-dot { animation: colorCycleDot 1.6s ease-in-out infinite alternate; }
       `}</style>
 
-      {/* Top Header */}
+      {/* Header */}
       <header className="sticky top-0 z-30 h-14 px-3.5 bg-[#050505]/95 backdrop-blur-md flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -332,19 +411,18 @@ export default function ChatPage() {
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                loading
-                  ? "color-dot"
-                  : "bg-cyan-400 shadow-[0_0_8px_#22d3ee]"
+                loading ? "color-dot" : "bg-cyan-400 shadow-[0_0_8px_#22d3ee]"
               }`}
             />
             <h1 className="text-sm font-medium text-white truncate">
-              {activeChat?.title || "SynthetixCore"}
+              {activeSection === "chat"
+                ? activeChat?.title || "SynthetixCore"
+                : activeSection[0].toUpperCase() + activeSection.slice(1)}
             </h1>
           </div>
         </div>
 
         <div className="flex items-center gap-1.5 relative shrink-0">
-          {/* Circle + Pencil New Chat */}
           <button
             onClick={handleNewChat}
             aria-label="New chat"
@@ -356,7 +434,6 @@ export default function ChatPage() {
             </svg>
           </button>
 
-          {/* Three Dots Menu */}
           <button
             onClick={() => setMoreOpen((v) => !v)}
             aria-label="More options"
@@ -397,11 +474,10 @@ export default function ChatPage() {
         </div>
       </header>
 
-      {/* Gemini-style Full/Wide Drawer */}
+      {/* Drawer */}
       {menuOpen && (
         <div className="fixed inset-0 z-50 flex bg-[#050505]">
           <aside className="w-full max-w-md h-full bg-[#050505] flex flex-col justify-between synth-msg">
-            {/* Drawer Top */}
             <div className="px-4 pt-3 pb-2 space-y-3">
               <div className="flex items-center justify-between h-11">
                 <span className="text-lg font-medium text-white tracking-tight">
@@ -442,9 +518,7 @@ export default function ChatPage() {
               )}
             </div>
 
-            {/* Scrollable Drawer Body */}
             <div className="flex-1 overflow-y-auto px-3 pb-4 space-y-5">
-              {/* Primary Nav */}
               <div className="space-y-0.5">
                 <button
                   onClick={handleNewChat}
@@ -484,7 +558,6 @@ export default function ChatPage() {
                 ))}
               </div>
 
-              {/* Notebooks */}
               <div className="space-y-1 pt-2">
                 <p className="px-3 text-xs font-medium text-zinc-400">Notebooks</p>
                 <button
@@ -515,7 +588,6 @@ export default function ChatPage() {
                 })}
               </div>
 
-              {/* Saved Chats */}
               <div className="space-y-1 pt-2">
                 <div className="flex items-center justify-between px-3 py-1">
                   <span className="text-xs font-medium text-zinc-400">
@@ -532,7 +604,7 @@ export default function ChatPage() {
                 </div>
 
                 {filteredChats.map((chat) => {
-                  const isActive = chat.id === activeChat?.id;
+                  const isActive = chat.id === activeChat?.id && activeSection === "chat";
                   return (
                     <button
                       key={chat.id}
@@ -554,7 +626,6 @@ export default function ChatPage() {
               </div>
             </div>
 
-            {/* Footer Profile + Settings */}
             <div className="px-4 py-3 border-t border-white/10 bg-[#050505]">
               {accountOpen && (
                 <div className="mb-3 p-3 rounded-2xl bg-[#141417] border border-white/10">
@@ -562,14 +633,7 @@ export default function ChatPage() {
                 </div>
               )}
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-xs font-semibold text-white shrink-0">
-                    ST
-                  </div>
-                  <span className="text-xs font-medium tracking-wider text-zinc-200 uppercase truncate">
-                    STIPHAN TECHNO
-                  </span>
-                </div>
+                <span className="text-xs text-zinc-400">Account & Settings</span>
                 <button
                   onClick={() => setAccountOpen((v) => !v)}
                   aria-label="Account and settings"
@@ -586,64 +650,327 @@ export default function ChatPage() {
         </div>
       )}
 
-      {/* Messages Area */}
+      {/* Main Content */}
       <main className="flex-1 overflow-y-auto px-4 py-6">
         <div className="max-w-3xl mx-auto space-y-4">
-          {messages.length === 0 && (
-            <div className="pt-20 text-center space-y-2 synth-msg">
-              <p className="text-xs uppercase tracking-[0.24em] text-zinc-400">
-                SynthetixCore
-              </p>
-              <h2 className="text-xl font-medium text-white">
-                {activeSection === "chat"
-                  ? "Start a conversation"
-                  : `${activeSection[0].toUpperCase()}${activeSection.slice(1)}`}
-              </h2>
-              <p className="text-xs text-zinc-500">
-                Ask anything in Hindi, Hinglish, or English.
-              </p>
+          {activeSection === "chat" && (
+            <>
+              {messages.length === 0 && (
+                <div className="pt-20 text-center space-y-2 synth-msg">
+                  <p className="text-xs uppercase tracking-[0.24em] text-zinc-400">
+                    SynthetixCore
+                  </p>
+                  <h2 className="text-xl font-medium text-white">
+                    Start a conversation
+                  </h2>
+                  <p className="text-xs text-zinc-500">
+                    Ask anything in Hindi, Hinglish, or English.
+                  </p>
+                </div>
+              )}
+
+              {messages.map((msg, i) => {
+                const isUser = msg.role === "user";
+                const isLastAssistant = !isUser && i === messages.length - 1;
+                return (
+                  <div
+                    key={i}
+                    className={`flex synth-msg ${isUser ? "justify-end" : "justify-start"}`}
+                  >
+                    <div
+                      className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                        isUser
+                          ? "bg-[#222226] text-white"
+                          : "bg-[#111114] border border-white/10 text-zinc-100"
+                      }`}
+                    >
+                      {isUser ? (
+                        msg.content
+                      ) : msg.content ? (
+                        <>
+                          {renderFormattedText(msg.content)}
+                          {loading && isLastAssistant && (
+                            <span className="inline-block w-2 h-2 ml-1.5 rounded-full color-dot align-middle" />
+                          )}
+                        </>
+                      ) : (
+                        <div className="flex items-center gap-2 py-0.5 text-zinc-300 text-xs">
+                          <span className="w-2.5 h-2.5 rounded-full color-dot" />
+                          <span>Thinking</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+              <div ref={bottomRef} />
+            </>
+          )}
+
+          {activeSection === "library" && (
+            <div className="space-y-4 synth-msg">
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-2xl bg-[#111114] border border-white/10 p-3.5">
+                  <p className="text-[11px] text-zinc-400">Photos</p>
+                  <p className="text-xl font-semibold text-white mt-1">
+                    {studio.usage.photosGenerated}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-[#111114] border border-white/10 p-3.5">
+                  <p className="text-[11px] text-zinc-400">Videos</p>
+                  <p className="text-xl font-semibold text-white mt-1">
+                    {studio.usage.videosGenerated}
+                  </p>
+                </div>
+                <div className="rounded-2xl bg-[#111114] border border-white/10 p-3.5">
+                  <p className="text-[11px] text-zinc-400">Messages</p>
+                  <p className="text-xl font-semibold text-white mt-1">
+                    {totalMessagesCount}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-2.5">
+                <p className="text-xs font-medium text-zinc-300">Log generated media</p>
+                <input
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  placeholder="Title or prompt..."
+                  className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
+                />
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => addMediaRecord("photo")}
+                    className="px-3.5 py-2 rounded-xl bg-white text-black text-xs font-medium"
+                  >
+                    + Photo count
+                  </button>
+                  <button
+                    onClick={() => addMediaRecord("video")}
+                    className="px-3.5 py-2 rounded-xl bg-white/10 text-white text-xs font-medium"
+                  >
+                    + Video count
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                {studio.library.map((item) => (
+                  <div
+                    key={item.id}
+                    className="rounded-2xl bg-[#111114] border border-white/10 p-3.5"
+                  >
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-white">{item.title}</span>
+                      <span className="text-zinc-500 uppercase">{item.kind}</span>
+                    </div>
+                    {item.body && (
+                      <p className="text-xs text-zinc-400 mt-1">{item.body}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
-          {messages.map((msg, i) => {
-            const isUser = msg.role === "user";
-            const isLastAssistant = !isUser && i === messages.length - 1;
-            return (
-              <div
-                key={i}
-                className={`flex synth-msg ${isUser ? "justify-end" : "justify-start"}`}
-              >
-                <div
-                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-                    isUser
-                      ? "bg-[#222226] text-white"
-                      : "bg-[#111114] border border-white/10 text-zinc-100"
-                  }`}
+          {activeSection === "images" && (
+            <div className="space-y-4 synth-msg">
+              <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-2.5">
+                <p className="text-xs font-medium text-zinc-300">Add image record</p>
+                <input
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  placeholder="Image title / prompt..."
+                  className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
+                />
+                <input
+                  value={draftBody}
+                  onChange={(e) => setDraftBody(e.target.value)}
+                  placeholder="Optional image URL..."
+                  className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
+                />
+                <button
+                  onClick={() => addMediaRecord("photo")}
+                  className="px-4 py-2 rounded-xl bg-white text-black text-xs font-medium"
                 >
-                  {isUser ? (
-                    msg.content
-                  ) : msg.content ? (
-                    <>
-                      {renderFormattedText(msg.content)}
-                      {loading && isLastAssistant && (
-                        <span className="inline-block w-2 h-2 ml-1.5 rounded-full color-dot align-middle" />
-                      )}
-                    </>
-                  ) : (
-                    <div className="flex items-center gap-2 py-0.5 text-zinc-300 text-xs">
-                      <span className="w-2.5 h-2.5 rounded-full color-dot" />
-                      <span>Thinking</span>
-                    </div>
-                  )}
+                  Save image & count
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {studio.images.map((img) => (
+                  <div
+                    key={img.id}
+                    className="rounded-2xl bg-[#111114] border border-white/10 p-3 space-y-2"
+                  >
+                    {img.url ? (
+                      <img
+                        src={img.url}
+                        alt={img.title}
+                        className="w-full h-36 object-cover rounded-xl"
+                      />
+                    ) : (
+                      <div className="w-full h-24 rounded-xl bg-[#09090b] flex items-center justify-center text-xs text-zinc-500">
+                        No preview URL
+                      </div>
+                    )}
+                    <p className="text-xs font-medium text-white truncate">{img.title}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {activeSection === "scheduled" && (
+            <div className="space-y-3 synth-msg">
+              <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 flex gap-2">
+                <input
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  placeholder="Reminder or task..."
+                  className="flex-1 rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
+                />
+                <button
+                  onClick={() => {
+                    if (!draftTitle.trim()) return;
+                    setStudio((prev) => ({
+                      ...prev,
+                      scheduled: [
+                        {
+                          id: `sch-${Date.now()}`,
+                          title: draftTitle.trim(),
+                          time: "Custom",
+                          done: false,
+                        },
+                        ...prev.scheduled,
+                      ],
+                    }));
+                    setDraftTitle("");
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white text-black text-xs font-medium"
+                >
+                  Add
+                </button>
+              </div>
+
+              {studio.scheduled.map((task) => (
+                <button
+                  key={task.id}
+                  onClick={() =>
+                    setStudio((prev) => ({
+                      ...prev,
+                      scheduled: prev.scheduled.map((t) =>
+                        t.id === task.id ? { ...t, done: !t.done } : t
+                      ),
+                    }))
+                  }
+                  className="w-full text-left rounded-2xl bg-[#111114] border border-white/10 px-4 py-3 flex items-center justify-between text-xs"
+                >
+                  <span className={task.done ? "line-through text-zinc-500" : "text-white"}>
+                    {task.title}
+                  </span>
+                  <span className="text-zinc-400">{task.done ? "Done" : task.time}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {activeSection === "business" && (
+            <div className="space-y-3 synth-msg">
+              <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-2.5">
+                <input
+                  value={draftTitle}
+                  onChange={(e) => setDraftTitle(e.target.value)}
+                  placeholder="Template name..."
+                  className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
+                />
+                <textarea
+                  rows={2}
+                  value={draftBody}
+                  onChange={(e) => setDraftBody(e.target.value)}
+                  placeholder="Promo copy, caption, or client brief..."
+                  className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
+                />
+                <button
+                  onClick={() => {
+                    if (!draftTitle.trim() && !draftBody.trim()) return;
+                    setStudio((prev) => ({
+                      ...prev,
+                      business: [
+                        {
+                          id: `biz-${Date.now()}`,
+                          title: draftTitle.trim() || "Business note",
+                          body: draftBody.trim(),
+                        },
+                        ...prev.business,
+                      ],
+                    }));
+                    setDraftTitle("");
+                    setDraftBody("");
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white text-black text-xs font-medium"
+                >
+                  Save template
+                </button>
+              </div>
+
+              {studio.business.map((item) => (
+                <div
+                  key={item.id}
+                  className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-medium text-white">{item.title}</p>
+                    <button
+                      onClick={() => {
+                        setMessage(item.body);
+                        setActiveSection("chat");
+                      }}
+                      className="text-[11px] text-cyan-300 hover:underline"
+                    >
+                      Use in chat
+                    </button>
+                  </div>
+                  <p className="text-xs text-zinc-400">{item.body}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {activeSection === "more" && (
+            <div className="space-y-3 synth-msg">
+              <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-3">
+                <p className="text-xs font-medium text-white">Tools & Backup</p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={exportBackup}
+                    className="px-4 py-2 rounded-xl bg-white text-black text-xs font-medium"
+                  >
+                    Export JSON backup
+                  </button>
+                  <button
+                    onClick={() => saveToLibrary("Current Chat Snapshot", activeChat?.title || "Chat", "snapshot")}
+                    className="px-4 py-2 rounded-xl bg-white/10 text-white text-xs font-medium"
+                  >
+                    Save chat to Library
+                  </button>
+                  <button
+                    onClick={() => {
+                      localStorage.removeItem(STUDIO_KEY);
+                      setStudio(DEFAULT_STUDIO);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-medium"
+                  >
+                    Reset studio data
+                  </button>
                 </div>
               </div>
-            );
-          })}
-          <div ref={bottomRef} />
+            </div>
+          )}
         </div>
       </main>
 
-      {/* Bottom Input Box with Inside Arrow Send */}
+      {/* Bottom Input */}
       <footer className="sticky bottom-0 z-20 px-4 pb-4 pt-2 bg-gradient-to-t from-[#050505] via-[#050505]/95 to-transparent">
         <div className="max-w-3xl mx-auto">
           <div className="flex items-end gap-2 rounded-3xl border border-white/15 bg-[#141417] px-4 py-2.5 focus-within:border-white/35 transition">
