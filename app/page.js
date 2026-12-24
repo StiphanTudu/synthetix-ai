@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import AuthButton from "./components/AuthButton";
+import LiveVoiceDock from "./components/LiveVoiceDock";
 
 const STORAGE_KEY = "synthetix_chats_v1";
 const NOTEBOOKS_KEY = "synthetix_notebooks_v1";
@@ -83,6 +84,7 @@ export default function ChatPage() {
 
   const [listening, setListening] = useState(false);
   const [liveVoiceMode, setLiveVoiceMode] = useState(false);
+  const [liveMuted, setLiveMuted] = useState(false);
   const [liveOverlayOpen, setLiveOverlayOpen] = useState(false);
   const [liveStatus, setLiveStatus] = useState("Ready");
   const [bgWarning, setBgWarning] = useState(false);
@@ -300,6 +302,7 @@ export default function ChatPage() {
 
   function speakMessage(text, idx = null, force = false) {
     if (typeof window === "undefined" || !window.speechSynthesis) return;
+    if (liveMuted) return;
     if (!force && !liveVoiceMode) return;
     try {
       window.speechSynthesis.cancel();
@@ -1050,6 +1053,22 @@ export default function ChatPage() {
       </main>
 
       <footer className="sticky bottom-0 z-20 px-4 pb-4 pt-2 bg-[#050505]">
+        {liveVoiceMode && (
+          <LiveVoiceDock
+            bgWarning={bgWarning}
+            liveMuted={liveMuted}
+            setLiveMuted={setLiveMuted}
+            listening={listening}
+            liveStatus={liveStatus}
+            speakingIdx={speakingIdx}
+            setSpeakingIdx={setSpeakingIdx}
+            toggleVoiceMic={toggleVoiceMic}
+            stopLiveConversation={stopLiveConversation}
+            onPlusClick={() => setPlusMenuOpen((v) => !v)}
+            onCameraClick={() => fileInputRef.current?.click()}
+          />
+        )}
+
         <div className="max-w-3xl mx-auto space-y-2 relative">
           {/* + Menu (Upload + Screen Share request) */}
           {plusMenuOpen && (
