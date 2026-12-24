@@ -4,91 +4,103 @@ import { useState } from "react";
 
 export default function ChatPage() {
     const [message, setMessage] = useState("");
-    const [response, setResponse] = useState("");
+    const [messages, setMessages] = useState([]);
     const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
 
     async function handleSend() {
-        if (!message.trim()) return;
+        if (!message.trim() || loading) return;
 
+        const userMessage = message.trim();
+        setMessages((prev) => [...prev, { role: "user", text: userMessage }]);
+        setMessage("");
         setLoading(true);
-        setError("");
-        setResponse("");
 
         try {
             const res = await fetch("/api/chat", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ message }),
+                body: JSON.stringify({ message: userMessage }),
             });
 
-            if (!res.ok) {
-                throw new Error("Request failed with status " + res.status);
-            }
-
             const data = await res.json();
-            setResponse(data.reply || data.message || "No response received.");
+            const reply = data.reply || data.error || "No response.";
+
+            setMessages((prev) => [...prev, { role: "ai", text: reply }]);
         } catch (err) {
-            setError(err.message || "Something went wrong.");
+            setMessages((prev) => [
+                ...prev,
+                { role: "ai", text: "❌ Error: " + err.message },
+            ]);
         } finally {
             setLoading(false);
         }
     }
 
     return (
-        <div style={{ maxWidth: 600, margin: "40px auto", padding: 20 }}>
-            <h1>SynthetixCore Chat</h1>
-
-            <div style={{ display: "flex", gap: 10, marginTop: 20 }}>
-                <input
-                    type="text"
-                    value={message}
-                    onChange={(e) => setMessage(e.target.value)}
-                    placeholder="Type your message..."
-                    style={{ flex: 1, padding: 10, borderRadius: 6, border: "1px solid #ccc" }}
-                    onKeyDown={(e) => {
-                        if (e.key === "Enter") handleSend();
-                    }}
-                />
-                <button
-                    onClick={handleSend}
-                    disabled={loading}
-                    style={{
-                        padding: "10px 20px",
-                        borderRadius: 6,
-                        border: "none",
-                        backgroundColor: loading ? "#9aa3b2" : "#0f3460",
-                        color: "#fff",
-                        cursor: loading ? "not-allowed" : "pointer",
-                    }}
-                >
-                    {loading ? "Sending..." : "Send"}
-                </button>
-            </div>
-
-            {loading && (
-                <p style={{ marginTop: 20, color: "#555" }}>⏳ Waiting for response...</p>
-            )}
-
-            {error && (
-                <p style={{ marginTop: 20, color: "#c0392b" }}>❌ {error}</p>
-            )}
-
-            {response && (
-                <div
-                    style={{
-                        marginTop: 20,
-                        padding: 15,
-                        borderRadius: 8,
-                        backgroundColor: "#f0f4ff",
-                        border: "1px solid #d0d7e2",
-                        whiteSpace: "pre-wrap",
-                    }}
-                >
-                    <strong>Response:</strong>
-                    <p style={{ marginTop: 8 }}>{response}</p>
+        <div className="min-h-screen bg-gradient-to-br from-slate-900 to-slate-800 flex flex-col items-center justify-center p-4">
+            <div className="w-full max-w-2xl bg-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[80vh]">
+                {/* Header */}
+                <div className="bg-slate-900 p-4 text-center border-b border-slate-700">
+                    <h1 className="text-xl font-bold text-white">SynthetixCore Chat</h1>
                 </div>
-            )}
+
+                {/* Messages Area */}
+                <div className="flex-1 overflow-y-auto p-4 space-y-4">
+                    {messages.length === 0 && (
+                        <p className="text-center text-slate-400 mt-10">
+                            Start a conversation...
+                        </p>
+                    )}
+
+                    {messages.map((msg, index) => (
+                        <div
+                            key={index}
+                            className={`flex ${
+                                msg.role === "user" ? "justify-end" : "justify-start"
+                            }`}
+                        >
+                            <div
+                                className={`max-w-[75%] px-4 py-2 rounded-2xl whitespace-pre-wrap ${
+                                    msg.role === "user"
+                                        ? "bg-blue-600 text-white"
+                                        : "bg-slate-700 text-slate-100"
+                                }`}
+                            >
+                                {msg.text}
+                            </div>
+                        </div>
+                    ))}
+
+                    {loading && (
+                        <div className="flex justify-start">
+                            <div className="bg-slate-700 text-slate-300 px-4 py-2 rounded-2xl animate-pulse">
+                                Thinking...
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* Input Area */}
+                <div className="p-4 bg-slate-900 border-t border-slate-700 flex gap-2">
+                    <input
+                        type="text"
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        onKeyDown={(e) => {
+                            if (e.key === "Enter") handleSend();
+                        }}
+                        placeholder="Type your message..."
+                        className="flex-1 bg-slate-800 text-white px-4 py-2 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                    <button
+                        onClick={handleSend}
+                        disabled={loading}
+                        className="bg-blue-600 hover:bg-blue-500 disabled:bg-slate-600 text-white font-semibold px-6 py-2 rounded-xl transition"
+                    >
+                        {loading ? "..." : "Send"}
+                    </button>
+                </div>
+            </div>
         </div>
     );
 }
