@@ -876,19 +876,54 @@ export default function ChatPage() {
           )}
 
           {activeSection === "business" && (
-            <div className="space-y-3 synth-msg">
+            <div className="space-y-4 synth-msg">
+              <div className="grid grid-cols-3 gap-2.5">
+                <div className="rounded-2xl bg-[#111114] border border-white/10 p-3.5">
+                  <p className="text-[11px] text-zinc-400">Templates</p>
+                  <p className="text-xl font-semibold text-white mt-1">{studio.business.length}</p>
+                </div>
+                <div className="rounded-2xl bg-[#111114] border border-white/10 p-3.5">
+                  <p className="text-[11px] text-zinc-400">Saved Assets</p>
+                  <p className="text-xl font-semibold text-white mt-1">{studio.library.length}</p>
+                </div>
+                <div className="rounded-2xl bg-[#111114] border border-white/10 p-3.5">
+                  <p className="text-[11px] text-zinc-400">Active Chats</p>
+                  <p className="text-xl font-semibold text-white mt-1">{chats.length}</p>
+                </div>
+              </div>
+
               <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-2.5">
+                <p className="text-xs font-medium text-zinc-300">Quick AI Business Prompts</p>
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    "Write a short Hinglish discount ad for a product.",
+                    "Create 3 catchy YouTube Shorts titles and hooks.",
+                    "Make a clean price list and offer message for WhatsApp.",
+                  ].map((promptText, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => { setMessage(promptText); setActiveSection("chat"); }}
+                      className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/15 text-[11px] text-zinc-100 transition"
+                    >
+                      {promptText.slice(0, 34)}...
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-2.5">
+                <p className="text-xs font-medium text-zinc-300">New Offer / Brief</p>
                 <input
                   value={draftTitle}
                   onChange={(e) => setDraftTitle(e.target.value)}
-                  placeholder="Template name..."
+                  placeholder="Product / Campaign name..."
                   className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
                 />
                 <textarea
                   rows={2}
                   value={draftBody}
                   onChange={(e) => setDraftBody(e.target.value)}
-                  placeholder="Promo copy, caption, or client brief..."
+                  placeholder="Price, discount tag, audience, or notes..."
                   className="w-full rounded-xl bg-[#09090b] border border-white/10 px-3 py-2 text-xs text-white outline-none"
                 />
                 <button
@@ -897,11 +932,7 @@ export default function ChatPage() {
                     setStudio((prev) => ({
                       ...prev,
                       business: [
-                        {
-                          id: `biz-${Date.now()}`,
-                          title: draftTitle.trim() || "Business note",
-                          body: draftBody.trim(),
-                        },
+                        { id: "biz-" + Date.now(), title: draftTitle.trim() || "Business brief", body: draftBody.trim() },
                         ...prev.business,
                       ],
                     }));
@@ -910,30 +941,24 @@ export default function ChatPage() {
                   }}
                   className="px-4 py-2 rounded-xl bg-white text-black text-xs font-medium"
                 >
-                  Save template
+                  Save brief
                 </button>
               </div>
 
-              {studio.business.map((item) => (
-                <div
-                  key={item.id}
-                  className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-1.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs font-medium text-white">{item.title}</p>
-                    <button
-                      onClick={() => {
-                        setMessage(item.body);
-                        setActiveSection("chat");
-                      }}
-                      className="text-[11px] text-cyan-300 hover:underline"
-                    >
-                      Use in chat
-                    </button>
+              <div className="space-y-2.5">
+                {studio.business.map((item) => (
+                  <div key={item.id} className="rounded-2xl bg-[#111114] border border-white/10 p-4 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-white truncate">{item.title}</p>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <button onClick={() => saveToLibrary(item.title, item.body, "business")} className="text-[11px] text-zinc-400 hover:text-white">Save</button>
+                        <button onClick={() => { setMessage("Improve this business pitch:\n" + item.title + "\n" + item.body); setActiveSection("chat"); }} className="text-[11px] text-cyan-300 hover:underline">Use in chat</button>
+                      </div>
+                    </div>
+                    <p className="text-xs text-zinc-400 whitespace-pre-wrap">{item.body}</p>
                   </div>
-                  <p className="text-xs text-zinc-400">{item.body}</p>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )}
 
