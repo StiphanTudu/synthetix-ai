@@ -76,9 +76,16 @@ export default function ChatPage() {
 
   const [activeSection, setActiveSection] = useState("chat");
   const [draftTitle, setDraftTitle] = useState("");
-  const [draftBody, setDraftBody] = useState("");
   const [attachments, setAttachments] = useState([]);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [screenRequestOpen, setScreenRequestOpen] = useState(false);
   const [screenSharing, setScreenSharing] = useState(false);
+
+  const [listening, setListening] = useState(false);
+  const [liveVoiceMode, setLiveVoiceMode] = useState(false);
+  const [voiceLang, setVoiceLang] = useState("hi-IN");
+  const [speakingIdx, setSpeakingIdx] = useState(null);
+
   const [statusNotice, setStatusNotice] = useState("");
   const [copiedIdx, setCopiedIdx] = useState(null);
   const [hydrated, setHydrated] = useState(false);
@@ -87,6 +94,8 @@ export default function ChatPage() {
   const fileInputRef = useRef(null);
   const screenStreamRef = useRef(null);
   const screenVideoRef = useRef(null);
+  const recognitionRef = useRef(null);
+  const sendRef = useRef(null);
 
   useEffect(() => {
     try {
@@ -146,6 +155,12 @@ export default function ChatPage() {
   useEffect(() => {
     return () => {
       screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {}
     };
   }, []);
 
@@ -204,17 +219,19 @@ export default function ChatPage() {
           : null,
     }));
     setAttachments((prev) => [...prev, ...mapped]);
+    setPlusMenuOpen(false);
     e.target.value = "";
   }
 
-  async function toggleScreenShare() {
+  function stopScreenShare() {
+    screenStreamRef.current?.getTracks().forEach((t) => t.stop());
+    screenStreamRef.current = null;
+    setScreenSharing(false);
+  }
+
+  async function acceptAndStartScreenShare() {
+    setScreenRequestOpen(false);
     setStatusNotice("");
-    if (screenSharing) {
-      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
-      screenStreamRef.current = null;
-      setScreenSharing(false);
-      return;
-    }
     if (!navigator?.mediaDevices?.getDisplayMedia) {
       setStatusNotice("Screen share is not supported on this browser/device.");
       return;
@@ -257,15 +274,112 @@ export default function ChatPage() {
           previewUrl: dataUrl,
         },
       ]);
-      setStatusNotice("Screen snapshot attached to prompt.");
+      setStatusNotice("Screen snapshot attached.");
     } catch {
       setStatusNotice("Could not capture screen snapshot.");
     }
   }
 
+  function speakMessage(text, idx = null, force = false) {
+    if (typeof window === "undefined" || !window.speechSynthesis) return;
+    if (!force && !liveVoiceMode) return;
+    try {
+      window.speechSynthesis.cancel();
+      if (speakingIdx === idx && force) {
+        setSpeakingIdx(null);
+        return;
+      }
+      const clean = String(text || "").replace(/\*\*/g, "").trim();
+      if (!clean) return;
+      const utter = new SpeechSynthesisUtterance(clean.slice(0, 700));
+      utter.lang = voiceLang;
+      utter.onend = () => setSpeakingIdx(null);
+      utter.onerror = () => setSpeakingIdx(null);
+      setSpeakingIdx(idx);
+      window.speechSynthesis.speak(utter);
+    } catch {}
+  }
+
+  function toggleVoiceMic() {
+    setStatusNotice("");
+    if (listening) {
+      try {
+        recognitionRef.current?.stop();
+      } catch {}
+      setListening(false);
+      return;
+    }
+    const SR =
+      typeof window !== "undefined" &&
+      (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) {
+      setStatusNotice("Voice input is not supported in this browser.");
+      return;
+    }
+    try {
+      const rec = new SR();
+      rec.lang = voiceLang;
+      rec.interimResults = true;
+      rec.maxAlternatives = 1;
+      let finalText = "";
+
+      rec.onresult = (event) => {
+        let interim = "";
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const t = event.results[i][0]?.transcript || "";
+          if (event.results[i].isFinal) finalText += t + " ";
+          else interim += t;
+        }
+        setMessage((finalText + interim).trim());
+      };
+
+      rec.onerror = (event) => {
+        setStatusNotice(event?.error ? `Mic error: ${event.error}` : "Mic error");
+        setListening(false);
+      };
+
+      rec.onend = () => {
+        setListening(false);
+        const ready = finalText.trim();
+        if (liveVoiceMode && ready && sendRef.current) {
+          setTimeout(() => sendRef.current?.(), 140);
+        }
+      };
+
+      recognitionRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch (err) {
+      setStatusNotice(err?.message || "Could not start mic.");
+      setListening(false);
+    }
+  }
+
+  function toggleLiveVoiceHead() {
+    const next = !liveVoiceMode;
+    setLiveVoiceMode(next);
+    if (!next) {
+      try {
+        window.speechSynthesis?.cancel();
+      } catch {}
+      setSpeakingIdx(null);
+      if (listening) {
+        try {
+          recognitionRef.current?.stop();
+        } catch {}
+        setListening(false);
+      }
+    } else {
+      toggleVoiceMic();
+    }
+  }
+
   async function runChatRequest(promptText, historySlice, targetChatId, assistantIndex) {
     setLoading(true);
+    let finalReply = "";
+
     const updateAssistant = (content) => {
+      finalReply = content;
       setChats((prev) =>
         prev.map((c) => {
           if (c.id !== targetChatId) return c;
@@ -303,22 +417,22 @@ export default function ChatPage() {
       if (contentType.includes("application/json")) {
         const data = await res.json();
         updateAssistant(data?.reply || data?.error || "No response.");
-        return;
-      }
-
-      if (!res.body) {
+      } else if (!res.body) {
         updateAssistant((await res.text()) || "No response.");
-        return;
+      } else {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let acc = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          acc += decoder.decode(value, { stream: true });
+          updateAssistant(acc);
+        }
       }
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let acc = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        acc += decoder.decode(value, { stream: true });
-        updateAssistant(acc);
+      if (liveVoiceMode && finalReply) {
+        speakMessage(finalReply, assistantIndex, true);
       }
     } catch (err) {
       updateAssistant(`Error: ${err?.message || "Network error"}`);
@@ -361,6 +475,10 @@ export default function ChatPage() {
     setAttachments([]);
     await runChatRequest(composedPrompt, nextHistory, currentId, assistantIndex);
   }
+
+  useEffect(() => {
+    sendRef.current = handleSend;
+  });
 
   async function handleRegenerate(assistantIdx) {
     if (loading || !activeChat) return;
@@ -433,8 +551,7 @@ export default function ChatPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.url) {
         setStatusNotice(
-          data?.error ||
-            `Connect ${endpointMap[kind]} with a ${kind} model API key to render live output.`
+          data?.error || `Connect ${endpointMap[kind]} to render live ${kind} output.`
         );
         return;
       }
@@ -483,7 +600,7 @@ export default function ChatPage() {
     setTimeout(() => {
       setFeedbackSavedMsg("");
       setFeedbackOpen(false);
-    }, 1000);
+    }, 900);
   }
 
   return (
@@ -499,11 +616,17 @@ export default function ChatPage() {
             <span className="w-4 h-[1.8px] bg-white rounded-full" />
           </button>
           <h1 className="text-sm font-medium text-white truncate">
-            {activeSection === "chat" ? activeChat?.title || "SynthetixCore" : "Synthetix Studio"}
+            {activeSection === "chat" ? "SynthetixCore" : "Synthetix Studio"}
           </h1>
         </div>
 
         <div className="flex items-center gap-1.5 relative">
+          <button
+            onClick={() => setVoiceLang((l) => (l === "hi-IN" ? "en-IN" : "hi-IN"))}
+            className="px-2 py-1 rounded-full bg-white/5 hover:bg-white/10 text-[11px] text-zinc-300"
+          >
+            {voiceLang === "hi-IN" ? "HI" : "EN"}
+          </button>
           <button
             onClick={() => setActiveSection((s) => (s === "studio" ? "chat" : "studio"))}
             className="px-2.5 py-1 rounded-full bg-white/10 text-xs text-white"
@@ -678,7 +801,35 @@ export default function ChatPage() {
         </div>
       )}
 
-      {/* Screen share preview strip */}
+      {/* Screen share request modal */}
+      {screenRequestOpen && (
+        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl bg-[#141417] border border-white/10 p-4 space-y-3">
+            <h2 className="text-sm font-medium text-white">Screen share request</h2>
+            <p className="text-xs text-zinc-400">
+              Synthetix wants permission to view your screen so you can capture frames and ask questions.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setScreenRequestOpen(false)}
+                className="px-3 py-1.5 rounded-xl bg-white/10 text-xs text-zinc-200"
+              >
+                Decline
+              </button>
+              <button
+                type="button"
+                onClick={acceptAndStartScreenShare}
+                className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-medium"
+              >
+                Accept & Share
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Active screen share strip */}
       {screenSharing && (
         <div className="px-4 py-2 bg-[#101014] border-b border-white/10 flex items-center justify-between gap-3">
           <video ref={screenVideoRef} autoPlay muted playsInline className="h-14 rounded-lg bg-black" />
@@ -686,8 +837,8 @@ export default function ChatPage() {
             <button onClick={captureScreenFrame} className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-medium">
               Attach frame
             </button>
-            <button onClick={toggleScreenShare} className="px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-xs">
-              Stop share
+            <button onClick={stopScreenShare} className="px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 text-xs">
+              Stop
             </button>
           </div>
         </div>
@@ -726,16 +877,16 @@ export default function ChatPage() {
                 />
                 <div className="flex flex-wrap gap-2">
                   <button onClick={() => triggerStudioGeneration("image")} className="px-3 py-1.5 rounded-xl bg-white text-black text-xs font-medium">
-                    Generate Image
+                    Image
                   </button>
                   <button onClick={() => triggerStudioGeneration("video")} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">
-                    Generate Video
+                    Video
                   </button>
                   <button onClick={() => triggerStudioGeneration("diagram")} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">
-                    Generate Diagram
+                    Diagram
                   </button>
                   <button onClick={() => triggerStudioGeneration("music")} className="px-3 py-1.5 rounded-xl bg-white/10 text-xs">
-                    Generate Music
+                    Music
                   </button>
                 </div>
               </div>
@@ -752,9 +903,9 @@ export default function ChatPage() {
               {messages.length === 0 && (
                 <div className="pt-16 text-center space-y-1.5">
                   <p className="text-xs uppercase tracking-[0.2em] text-zinc-500">SynthetixCore</p>
-                  <h2 className="text-lg font-medium text-white">English-first AI Workspace</h2>
+                  <h2 className="text-lg font-medium text-white">Ask Synthetix</h2>
                   <p className="text-xs text-zinc-500">
-                    Upload images/videos, share screen, or switch to Studio for media & diagrams.
+                    English-first AI, media upload, screen share, and voice.
                   </p>
                 </div>
               )}
@@ -770,25 +921,74 @@ export default function ChatPage() {
                     >
                       {isUser ? msg.content : renderFormattedText(msg.content || "Thinking...")}
                     </div>
+
                     {!isUser && msg.content && (
-                      <div className="flex items-center gap-2 mt-1.5 px-1 text-[11px] text-zinc-400">
-                        <button onClick={() => handleCopy(i, msg.content)} className="hover:text-white">
-                          {copiedIdx === i ? "Copied" : "Copy"}
-                        </button>
+                      <div className="flex items-center gap-1.5 mt-1.5 px-1 text-zinc-400">
+                        {/* Copy icon */}
                         <button
+                          type="button"
+                          onClick={() => handleCopy(i, msg.content)}
+                          aria-label="Copy"
+                          title={copiedIdx === i ? "Copied" : "Copy"}
+                          className={`p-1.5 rounded-full hover:bg-white/10 ${copiedIdx === i ? "text-emerald-400" : ""}`}
+                        >
+                          <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current stroke-[1.8]">
+                            <rect x="9" y="9" width="11" height="11" rx="2" />
+                            <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+                          </svg>
+                        </button>
+
+                        {/* Like icon */}
+                        <button
+                          type="button"
                           onClick={() => setReaction(i, "like")}
-                          className={msg.reaction === "like" ? "text-emerald-400" : "hover:text-white"}
+                          aria-label="Like"
+                          title="Like"
+                          className={`p-1.5 rounded-full hover:bg-white/10 ${msg.reaction === "like" ? "text-emerald-400" : ""}`}
                         >
-                          Like
+                          <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current stroke-[1.8]">
+                            <path d="M7 11v10H4a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1h3zm0 0 4-7a2 2 0 0 1 2 2v3h6a2 2 0 0 1 2 2l-1.5 7.5a2 2 0 0 1-2 1.5H7" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
                         </button>
+
+                        {/* Dislike icon */}
                         <button
+                          type="button"
                           onClick={() => setReaction(i, "unlike")}
-                          className={msg.reaction === "unlike" ? "text-rose-400" : "hover:text-white"}
+                          aria-label="Dislike"
+                          title="Dislike"
+                          className={`p-1.5 rounded-full hover:bg-white/10 ${msg.reaction === "unlike" ? "text-rose-400" : ""}`}
                         >
-                          Unlike
+                          <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current stroke-[1.8]">
+                            <path d="M17 13V3h3a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-3zm0 0-4 7a2 2 0 0 1-2-2v-3H5a2 2 0 0 1-2-2l1.5-7.5a2 2 0 0 1 2-1.5H17" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
                         </button>
-                        <button onClick={() => handleRegenerate(i)} className="hover:text-white">
-                          Refresh
+
+                        {/* Refresh icon */}
+                        <button
+                          type="button"
+                          onClick={() => handleRegenerate(i)}
+                          aria-label="Refresh"
+                          title="Refresh"
+                          className="p-1.5 rounded-full hover:bg-white/10"
+                        >
+                          <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current stroke-[1.8]">
+                            <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8m0-5v5h-5" strokeLinecap="round" strokeLinejoin="round" />
+                          </svg>
+                        </button>
+
+                        {/* Speak reply icon */}
+                        <button
+                          type="button"
+                          onClick={() => speakMessage(msg.content, i, true)}
+                          aria-label="Speak reply"
+                          title="Speak reply"
+                          className={`p-1.5 rounded-full hover:bg-white/10 ${speakingIdx === i ? "text-cyan-300" : ""}`}
+                        >
+                          <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current stroke-[1.8]">
+                            <path d="M11 5 6 9H3v6h3l5 4V5z" strokeLinejoin="round" />
+                            <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" strokeLinecap="round" />
+                          </svg>
                         </button>
                       </div>
                     )}
@@ -802,7 +1002,33 @@ export default function ChatPage() {
       </main>
 
       <footer className="sticky bottom-0 z-20 px-4 pb-4 pt-2 bg-[#050505]">
-        <div className="max-w-3xl mx-auto space-y-2">
+        <div className="max-w-3xl mx-auto space-y-2 relative">
+          {/* + Menu (Upload + Screen Share request) */}
+          {plusMenuOpen && (
+            <>
+              <div onClick={() => setPlusMenuOpen(false)} className="fixed inset-0 z-20" />
+              <div className="relative z-30 w-52 rounded-2xl bg-[#18181b] border border-white/10 shadow-2xl p-1.5 space-y-1">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs text-zinc-100 hover:bg-white/10"
+                >
+                  Upload image / video / file
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    setScreenRequestOpen(true);
+                  }}
+                  className="w-full text-left px-3 py-2 rounded-xl text-xs text-zinc-100 hover:bg-white/10"
+                >
+                  {screenSharing ? "Screen sharing active" : "Request screen share"}
+                </button>
+              </div>
+            </>
+          )}
+
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {attachments.map((a) => (
@@ -830,22 +1056,13 @@ export default function ChatPage() {
             />
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
-              aria-label="Upload files"
-              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/15 text-white flex items-center justify-center shrink-0 text-lg"
+              onClick={() => setPlusMenuOpen((v) => !v)}
+              aria-label="Add media or share screen"
+              className="w-9 h-9 rounded-full hover:bg-white/10 text-white flex items-center justify-center shrink-0 text-xl"
             >
               +
             </button>
-            <button
-              type="button"
-              onClick={toggleScreenShare}
-              aria-label="Share screen"
-              className={`px-2.5 h-9 rounded-full text-xs shrink-0 ${
-                screenSharing ? "bg-rose-500 text-white" : "bg-white/10 text-zinc-200"
-              }`}
-            >
-              {screenSharing ? "Live" : "Screen"}
-            </button>
+
             <textarea
               rows={1}
               value={message}
@@ -856,16 +1073,52 @@ export default function ChatPage() {
                   handleSend();
                 }
               }}
-              placeholder="Ask in English, attach media, or share screen..."
-              className="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-500 resize-none outline-none max-h-32 py-1.5"
+              placeholder={listening ? "Listening..." : "Ask Synthetix"}
+              className="flex-1 bg-transparent text-sm text-white placeholder:text-zinc-400 resize-none outline-none max-h-32 py-1.5"
             />
+
+            {/* Mic button */}
             <button
-              onClick={handleSend}
-              disabled={loading || (!message.trim() && attachments.length === 0)}
-              className="w-9 h-9 rounded-full bg-white disabled:bg-zinc-800 text-black flex items-center justify-center shrink-0 font-bold"
+              type="button"
+              onClick={toggleVoiceMic}
+              aria-label="Voice dictation"
+              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition ${
+                listening ? "bg-rose-500 text-white animate-pulse" : "hover:bg-white/10 text-zinc-200"
+              }`}
             >
-              ↑
+              <svg viewBox="0 0 24 24" className="w-4 h-4 fill-none stroke-current stroke-[1.9]">
+                <rect x="9" y="3" width="6" height="11" rx="3" />
+                <path d="M5 10a7 7 0 0 0 14 0" strokeLinecap="round" />
+                <path d="M12 17v4" strokeLinecap="round" />
+              </svg>
             </button>
+
+            {/* Send OR Live Head button */}
+            {message.trim() || attachments.length > 0 ? (
+              <button
+                type="button"
+                onClick={handleSend}
+                disabled={loading}
+                aria-label="Send"
+                className="w-9 h-9 rounded-full bg-white text-black flex items-center justify-center shrink-0 font-bold"
+              >
+                ↑
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={toggleLiveVoiceHead}
+                aria-label="Live voice assistant"
+                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition ${
+                  liveVoiceMode ? "bg-blue-500 text-white ring-2 ring-blue-300/60" : "bg-[#254496] text-white"
+                }`}
+              >
+                <svg viewBox="0 0 24 24" className="w-5 h-5 fill-none stroke-current stroke-[1.8]">
+                  <path d="M10 4a5.5 5.5 0 0 0-5.5 5.5c0 1.6.5 2.7 1.1 3.7L5 19h5.5v1.5h4V17" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M16.5 8.5a4 4 0 0 1 0 5.5M19.2 6.5a7 7 0 0 1 0 9.5" strokeLinecap="round" />
+                </svg>
+              </button>
+            )}
           </div>
         </div>
       </footer>
