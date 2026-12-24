@@ -1,0 +1,9 @@
+{
+  "appId": "com.synthetix.core",
+  "appName": "SynthetixCore",
+  "webDir": "public",
+  "server": {
+    "url": "https://synthetix-ai-cw9j.vercel.app",
+    "cleartext": false
+  }
+}
