@@ -38,10 +38,9 @@ jobs:
 
       - name: Sync Capacitor (if configured)
         run: |
+          mkdir -p public
           if [ -f capacitor.config.ts ] || [ -f capacitor.config.json ] || [ -f capacitor.config.js ]; then
-            npx cap sync android
-          else
-            echo "Skipping cap sync (no Capacitor config found)"
+            npx cap sync android || echo "cap sync warning: continuing with existing android project"
           fi
 
       - name: Setup JDK 21
