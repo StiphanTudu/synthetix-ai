@@ -83,6 +83,10 @@ export default function ChatPage() {
 
   const [listening, setListening] = useState(false);
   const [liveVoiceMode, setLiveVoiceMode] = useState(false);
+  const [liveOverlayOpen, setLiveOverlayOpen] = useState(false);
+  const [liveStatus, setLiveStatus] = useState("Ready");
+  const [bgWarning, setBgWarning] = useState(false);
+  const keepAliveCtxRef = useRef(null);
   const [voiceLang, setVoiceLang] = useState("hi-IN");
   const [speakingIdx, setSpeakingIdx] = useState(null);
 
@@ -91,6 +95,20 @@ export default function ChatPage() {
   const [hydrated, setHydrated] = useState(false);
 
   const bottomRef = useRef(null);
+
+  useEffect(() => {
+    function onVis() {
+      const hidden = document.hidden;
+      setBgWarning(hidden && liveVoiceMode);
+      if (hidden && liveVoiceMode) {
+        setLiveStatus("Backgrounded — browser mic may pause on Android/iOS");
+      } else if (liveVoiceMode) {
+        setLiveStatus("Active");
+      }
+    }
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [liveVoiceMode]);
   const fileInputRef = useRef(null);
   const screenStreamRef = useRef(null);
   const screenVideoRef = useRef(null);
@@ -355,22 +373,52 @@ export default function ChatPage() {
     }
   }
 
+  function startKeepAliveTone() {
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx || keepAliveCtxRef.current) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      gain.gain.value = 0.00001;
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      keepAliveCtxRef.current = ctx;
+    } catch {}
+  }
+
+  function stopKeepAliveTone() {
+    try {
+      keepAliveCtxRef.current?.close();
+    } catch {}
+    keepAliveCtxRef.current = null;
+  }
+
+  function openLiveConversation() {
+    setLiveOverlayOpen(true);
+    setLiveVoiceMode(true);
+    setLiveStatus("Live session ready (tap Mic to speak)");
+    startKeepAliveTone();
+  }
+
+  function stopLiveConversation() {
+    setLiveVoiceMode(false);
+    setLiveOverlayOpen(false);
+    setLiveStatus("Stopped");
+    setBgWarning(false);
+    stopKeepAliveTone();
+    try { window.speechSynthesis?.cancel(); } catch {}
+    try { recognitionRef.current?.stop(); } catch {}
+    setSpeakingIdx(null);
+    setListening(false);
+  }
+
   function toggleLiveVoiceHead() {
-    const next = !liveVoiceMode;
-    setLiveVoiceMode(next);
-    if (!next) {
-      try {
-        window.speechSynthesis?.cancel();
-      } catch {}
-      setSpeakingIdx(null);
-      if (listening) {
-        try {
-          recognitionRef.current?.stop();
-        } catch {}
-        setListening(false);
-      }
+    if (liveOverlayOpen) {
+      stopLiveConversation();
     } else {
-      toggleVoiceMic();
+      openLiveConversation();
     }
   }
 
@@ -1122,6 +1170,61 @@ export default function ChatPage() {
           </div>
         </div>
       </footer>
+
+      {/* Separate Live Voice Conversation Modal (does NOT auto-trigger mic) */}
+      {liveOverlayOpen && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex flex-col items-center justify-between p-6">
+          <div className="w-full max-w-md flex items-center justify-between text-xs text-zinc-400">
+            <span>Synthetix Live</span>
+            <button
+              type="button"
+              onClick={() => setLiveOverlayOpen(false)}
+              className="px-3 py-1 rounded-full bg-white/10 text-white"
+            >
+              Minimize
+            </button>
+          </div>
+
+          <div className="text-center space-y-3 max-w-sm">
+            <div className="w-24 h-24 mx-auto rounded-full bg-[#254496] flex items-center justify-center ring-4 ring-blue-400/25">
+              <svg viewBox="0 0 24 24" className="w-11 h-11 fill-none stroke-white stroke-[1.8]">
+                <path d="M10 4a5.5 5.5 0 0 0-5.5 5.5c0 1.6.5 2.7 1.1 3.7L5 19h5.5v1.5h4V17" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M16.5 8.5a4 4 0 0 1 0 5.5M19.2 6.5a7 7 0 0 1 0 9.5" strokeLinecap="round" />
+              </svg>
+            </div>
+            <p className="text-sm font-medium text-white">{liveStatus}</p>
+            <p className="text-xs text-zinc-400">
+              {bgWarning
+                ? "Browser paused background listening. For lock-screen & back-button voice, use the Android Foreground Service app."
+                : "Auto voice reply is active for responses. Tap Mic below only when you want to dictate."}
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleVoiceMic}
+              className={`px-5 py-3 rounded-full text-xs font-medium ${listening ? "bg-rose-500 text-white" : "bg-white/15 text-white"}`}
+            >
+              {listening ? "Stop Mic" : "Tap Mic"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setVoiceLang((l) => (l === "hi-IN" ? "en-IN" : "hi-IN"))}
+              className="px-4 py-3 rounded-full bg-white/10 text-xs text-zinc-200"
+            >
+              {voiceLang === "hi-IN" ? "HI/Hinglish" : "EN"}
+            </button>
+            <button
+              type="button"
+              onClick={stopLiveConversation}
+              className="px-5 py-3 rounded-full bg-rose-600 text-white text-xs font-medium"
+            >
+              End
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
