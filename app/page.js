@@ -1055,6 +1055,7 @@ export default function ChatPage() {
 
       <footer className="sticky bottom-0 z-20 px-4 pb-4 pt-2 bg-[#050505]">
         {liveVoiceMode && (
+          <>
           <div className="flex items-center gap-2 mb-2">
             <StatusDot isMuted={liveMuted} />
           </div>
@@ -1071,6 +1072,7 @@ export default function ChatPage() {
             onPlusClick={() => setPlusMenuOpen((v) => !v)}
             onCameraClick={() => fileInputRef.current?.click()}
           />
+          </>
         )}
 
         <div className="max-w-3xl mx-auto space-y-2 relative">
