@@ -5,9 +5,9 @@ import AuthButton from "./components/AuthButton";
 import LiveVoiceDock from "./components/LiveVoiceDock";
 import StatusDot from "./components/StatusDot";
 import VoicePicker from "./components/VoicePicker";
-import ColorShiftDot from "../components/ColorShiftDot";
-import LiveVoiceOverlay from "../components/LiveVoiceOverlay";
-import { loadVoiceId, speakWithPreset } from "../lib/voicePresets";
+import ColorShiftDot from "./components/ColorShiftDot";
+import LiveVoiceOverlay from "./components/LiveVoiceOverlay";
+import { loadVoiceId, speakWithPreset } from "./lib/voicePresets";
 
 const STORAGE_KEY = "synthetix_chats_v1";
 const NOTEBOOKS_KEY = "synthetix_notebooks_v1";
@@ -62,67 +62,7 @@ function renderFormattedText(text) {
 }
 
 export default function ChatPage() {
-  async function sendVoiceOrVisionPrompt(text, extraAtt = null) {
-    const payloadAtt = extraAtt ? [...attachments, extraAtt] : attachments;
-    const cleanText = String(text || "").trim();
-    if (!cleanText && payloadAtt.length === 0) return;
 
-    setLiveTranscript(cleanText || payloadAtt.map((a) => a.name).join(", "));
-    setLoading(true);
-    try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: cleanText || "Describe what you see in the uploaded file.",
-          attachments: payloadAtt.map((a) => ({
-            name: a.name,
-            type: a.type,
-            dataUrl: a.dataUrl,
-          })),
-        }),
-      });
-      const data = await res.json();
-      const replyText = data?.reply || data?.text || data?.error || "No reply";
-      setLiveReply(replyText);
-      setAttachments([]);
-      if (!liveMuted && autoSpeakReplies && replyText) {
-        speakWithPreset(replyText, voiceId, cleanText || replyText, {
-          onStart: () => setAiSpeaking(true),
-          onEnd: () => setAiSpeaking(false),
-          onError: () => setAiSpeaking(false),
-        });
-      }
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  function toggleLiveMic() {
-    const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
-    if (!SR) return;
-    if (liveListening) {
-      liveRecRef.current?.stop();
-      setLiveListening(false);
-      return;
-    }
-    const rec = new SR();
-    rec.lang = voiceId?.includes("hi") ? "hi-IN" : "en-IN";
-    rec.interimResults = true;
-    rec.onresult = (ev) => {
-      const txt = Array.from(ev.results).map((r) => r[0].transcript).join(" ");
-      setLiveTranscript(txt);
-      if (ev.results[ev.results.length - 1]?.isFinal) {
-        setLiveListening(false);
-        sendVoiceOrVisionPrompt(txt);
-      }
-    };
-    rec.onerror = () => setLiveListening(false);
-    rec.onend = () => setLiveListening(false);
-    liveRecRef.current = rec;
-    setLiveListening(true);
-    rec.start();
-  }
   async function readFilesForAI(fileList) {
     const encoded = await Promise.all(
       Array.from(fileList || []).map(
@@ -184,6 +124,68 @@ export default function ChatPage() {
   const [statusNotice, setStatusNotice] = useState("");
   const [copiedIdx, setCopiedIdx] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+
+  async function sendVoiceOrVisionPrompt(text, extraAtt = null) {
+    const payloadAtt = extraAtt ? [...attachments, extraAtt] : attachments;
+    const cleanText = String(text || "").trim();
+    if (!cleanText && payloadAtt.length === 0) return;
+
+    setLiveTranscript(cleanText || payloadAtt.map((a) => a.name).join(", "));
+    setLoading(true);
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: cleanText || "Describe what you see in the uploaded file.",
+          attachments: payloadAtt.map((a) => ({
+            name: a.name,
+            type: a.type,
+            dataUrl: a.dataUrl,
+          })),
+        }),
+      });
+      const data = await res.json();
+      const replyText = data?.reply || data?.text || data?.error || "No reply";
+      setLiveReply(replyText);
+      setAttachments([]);
+      if (!liveMuted && autoSpeakReplies && replyText) {
+        speakWithPreset(replyText, voiceId, cleanText || replyText, {
+          onStart: () => setAiSpeaking(true),
+          onEnd: () => setAiSpeaking(false),
+          onError: () => setAiSpeaking(false),
+        });
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function toggleLiveMic() {
+    const SR = typeof window !== "undefined" && (window.SpeechRecognition || window.webkitSpeechRecognition);
+    if (!SR) return;
+    if (liveListening) {
+      liveRecRef.current?.stop();
+      setLiveListening(false);
+      return;
+    }
+    const rec = new SR();
+    rec.lang = voiceId?.includes("hi") ? "hi-IN" : "en-IN";
+    rec.interimResults = true;
+    rec.onresult = (ev) => {
+      const txt = Array.from(ev.results).map((r) => r[0].transcript).join(" ");
+      setLiveTranscript(txt);
+      if (ev.results[ev.results.length - 1]?.isFinal) {
+        setLiveListening(false);
+        sendVoiceOrVisionPrompt(txt);
+      }
+    };
+    rec.onerror = () => setLiveListening(false);
+    rec.onend = () => setLiveListening(false);
+    liveRecRef.current = rec;
+    setLiveListening(true);
+    rec.start();
+  }
 
   const bottomRef = useRef(null);
 
