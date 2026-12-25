@@ -113,6 +113,11 @@ export default function ChatPage() {
   const [listening, setListening] = useState(false);
   const [liveVoiceMode, setLiveVoiceMode] = useState(false);
   const [liveMuted, setLiveMuted] = useState(false);
+  const [liveListening, setLiveListening] = useState(false);
+  const [liveTranscript, setLiveTranscript] = useState("");
+  const [liveReply, setLiveReply] = useState("");
+  const [aiSpeaking, setAiSpeaking] = useState(false);
+  const liveRecRef = useRef(null);
   const [voiceId, setVoiceId] = useState(() => { try { return localStorage.getItem("synthetix_voice_id") || "aria-f"; } catch { return "aria-f"; } });
   const [liveOverlayOpen, setLiveOverlayOpen] = useState(false);
   const [liveStatus, setLiveStatus] = useState("Ready");
