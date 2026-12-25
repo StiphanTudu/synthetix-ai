@@ -118,7 +118,7 @@ export default function ChatPage() {
   const [liveReply, setLiveReply] = useState("");
   const [aiSpeaking, setAiSpeaking] = useState(false);
   const liveRecRef = useRef(null);
-  const [voiceId, setVoiceId] = useState(() => { try { return localStorage.getItem("synthetix_voice_id") || "aria-f"; } catch { return "aria-f"; } });
+  const [voiceId, setVoiceId] = useState("aria-f");
   const [liveOverlayOpen, setLiveOverlayOpen] = useState(false);
   const [liveStatus, setLiveStatus] = useState("Ready");
   const [bgWarning, setBgWarning] = useState(false);
@@ -195,6 +195,7 @@ export default function ChatPage() {
   const bottomRef = useRef(null);
 
   useEffect(() => {
+    try { const savedVoice = localStorage.getItem("synthetix_voice_id"); if (savedVoice) setVoiceId(savedVoice); } catch {}
     function onVis() {
       const hidden = document.hidden;
       setBgWarning(hidden && liveVoiceMode);
