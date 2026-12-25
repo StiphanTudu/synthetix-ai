@@ -2,12 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const ORB_COLORS = [
-  "from-sky-500/70 via-blue-600/60 to-indigo-950",
-  "from-fuchsia-500/70 via-purple-600/60 to-slate-950",
-  "from-cyan-400/70 via-sky-600/60 to-zinc-950",
-];
-
 export default function LiveVoiceDock({
   listening = false,
   speaking = false,
@@ -15,30 +9,25 @@ export default function LiveVoiceDock({
   setLiveMuted,
   onToggleMic,
   onUploadFiles,
+  onCameraFrame,
   onClose,
-  liveStatus = "Ready",
+  liveStatus = "Live",
 }) {
   const fileInputRef = useRef(null);
   const videoRef = useRef(null);
+  const canvasRef = useRef(null);
   const streamRef = useRef(null);
   const [cameraOn, setCameraOn] = useState(false);
-  const [colorIdx, setColorIdx] = useState(0);
-
-  useEffect(() => {
-    if (!speaking && !listening) return;
-    const t = setInterval(() => setColorIdx((i) => (i + 1) % ORB_COLORS.length), 600);
-    return () => clearInterval(t);
-  }, [speaking, listening]);
 
   useEffect(() => {
     return () => {
-      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+      streamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, []);
 
   async function toggleCamera() {
     if (cameraOn) {
-      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+      streamRef.current?.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
       setCameraOn(false);
       return;
@@ -58,30 +47,56 @@ export default function LiveVoiceDock({
     }
   }
 
-  function handleFileChange(e) {
+  function captureFrame() {
+    const v = videoRef.current;
+    const c = canvasRef.current;
+    if (!v || !c || !v.videoWidth) return;
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(v, 0, 0);
+    const dataUrl = c.toDataURL("image/jpeg", 0.75);
+    onCameraFrame?.({
+      name: `camera-${Date.now()}.jpg`,
+      type: "image/jpeg",
+      dataUrl,
+    });
+  }
+
+  function handleFiles(e) {
     const files = Array.from(e.target.files || []);
     if (files.length) onUploadFiles?.(files);
     e.target.value = "";
   }
 
   return (
-    <div className="w-full flex flex-col items-center gap-2">
+    <div className="w-full flex flex-col items-center gap-3 pb-2">
       {cameraOn && (
-        <video
-          ref={videoRef}
-          autoPlay
-          playsInline
-          muted
-          className="w-44 h-28 rounded-2xl object-cover border border-white/15 bg-black"
-        />
+        <div className="flex flex-col items-center gap-2">
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted
+            className="w-48 h-28 rounded-2xl object-cover border border-white/15 bg-black"
+          />
+          <button
+            type="button"
+            onClick={captureFrame}
+            className="px-3 py-1 rounded-full text-xs bg-sky-500/20 border border-sky-400/50 text-sky-200"
+          >
+            Send frame to AI
+          </button>
+        </div>
       )}
 
+      <canvas ref={canvasRef} className="hidden" />
       <input
         ref={fileInputRef}
         type="file"
         multiple
         accept="image/*,application/pdf,text/*,.csv,.json"
-        onChange={handleFileChange}
+        onChange={handleFiles}
         className="hidden"
       />
 
@@ -89,8 +104,8 @@ export default function LiveVoiceDock({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          title="Upload image or file"
-          className="w-12 h-12 rounded-full bg-zinc-900/95 border border-white/15 text-white text-2xl flex items-center justify-center hover:bg-zinc-800"
+          aria-label="Upload file or image"
+          className="w-12 h-12 rounded-full bg-[#24262b] text-white text-2xl flex items-center justify-center hover:bg-[#2f3239]"
         >
           +
         </button>
@@ -98,35 +113,52 @@ export default function LiveVoiceDock({
         <button
           type="button"
           onClick={toggleCamera}
-          title="Camera view"
-          className={`w-12 h-12 rounded-full border text-white flex items-center justify-center ${
-            cameraOn ? "bg-sky-600/40 border-sky-400" : "bg-zinc-900/95 border-white/15 hover:bg-zinc-800"
+          aria-label="Toggle camera"
+          className={`w-12 h-12 rounded-full flex items-center justify-center transition ${
+            cameraOn
+              ? "bg-sky-600/40 ring-1 ring-sky-400 text-white"
+              : "bg-[#24262b] text-zinc-100 hover:bg-[#2f3239]"
           }`}
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <rect x="3" y="6" width="14" height="12" rx="2.5" />
-            <path d="M17 10l4-2.5v9L17 14" />
+            <rect x="3" y="6" width="13" height="12" rx="3" />
+            <path d="M16 10.5l5-3v9l-5-3" />
           </svg>
         </button>
 
         <button
           type="button"
           onClick={() => setLiveMuted?.((m) => !m)}
-          className={`relative w-32 h-14 rounded-full bg-gradient-to-b ${ORB_COLORS[colorIdx]} border border-sky-300/30 shadow-[0_0_28px_rgba(59,130,246,0.45)] flex items-center justify-center overflow-hidden transition-all ${
+          aria-label="Mute or unmute AI voice"
+          className={`relative w-28 h-12 rounded-full bg-[#090c14] overflow-hidden flex items-center justify-center transition-transform ${
             speaking || listening ? "scale-105" : "scale-100"
           }`}
+          style={{
+            boxShadow: speaking
+              ? "0 0 26px rgba(96,165,250,0.65)"
+              : "0 0 18px rgba(59,130,246,0.35)",
+          }}
         >
-          <span className="text-[11px] font-medium text-white/90 tracking-wide">
-            {liveMuted ? "Muted" : speaking ? "Speaking..." : liveStatus}
+          <span
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-8 opacity-90"
+            style={{
+              background:
+                "radial-gradient(ellipse at 50% 100%, rgba(96,165,250,0.95) 0%, rgba(37,99,235,0.45) 50%, transparent 78%)",
+            }}
+          />
+          <span className="relative z-10 text-[11px] font-medium text-white/90">
+            {liveMuted ? "Muted" : speaking ? "Speaking" : liveStatus}
           </span>
         </button>
 
         <button
           type="button"
           onClick={onToggleMic}
-          title="Voice command"
-          className={`w-12 h-12 rounded-full border text-white flex items-center justify-center ${
-            listening ? "bg-rose-600/40 border-rose-400" : "bg-zinc-900/95 border-white/15 hover:bg-zinc-800"
+          aria-label="Voice command"
+          className={`w-12 h-12 rounded-full flex items-center justify-center transition ${
+            listening
+              ? "bg-rose-600/40 ring-1 ring-rose-400 text-white"
+              : "bg-[#24262b] text-zinc-100 hover:bg-[#2f3239]"
           }`}
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -138,8 +170,8 @@ export default function LiveVoiceDock({
         <button
           type="button"
           onClick={onClose}
-          title="Close voice dock"
-          className="w-12 h-12 rounded-full bg-zinc-900/95 border border-white/15 text-white text-lg flex items-center justify-center hover:bg-zinc-800"
+          aria-label="Close voice mode"
+          className="w-12 h-12 rounded-full bg-[#24262b] text-white text-lg flex items-center justify-center hover:bg-[#2f3239]"
         >
           ✕
         </button>
